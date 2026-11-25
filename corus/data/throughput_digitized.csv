@@ -1,0 +1,16 @@
+# Approximate values read off images/throughput_saving.png (Phantom benchmark).
+# Not raw measurements: replace with the raw data when available.
+# Throughput in GB/s. chunk2plus_* summarise the series Chunk 2 ... Chunk 1024
+# that exist at that file size (low / typical / high). Empty = not visible in the original plot.
+file_size_mb,chunk1,chunk2plus_low,chunk2plus_typ,chunk2plus_high
+1,0.38,,,
+2,,0.93,0.93,0.93
+4,,1.68,1.68,1.68
+8,2.60,2.82,2.82,2.82
+16,1.00,0.95,1.03,1.10
+32,2.10,1.60,1.75,1.95
+64,2.58,2.85,2.95,3.15
+128,3.08,4.60,4.85,5.10
+256,3.38,6.50,6.85,7.05
+512,3.83,7.50,7.60,8.63
+1024,4.32,9.10,9.50,9.55

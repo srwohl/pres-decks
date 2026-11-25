@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Two formats, one storage system · CORUS user meeting</title>
+    <link rel="stylesheet" href="../dist/reset.css" />
+    <link rel="stylesheet" href="../dist/reveal.css" />
+    <link rel="stylesheet" href="alba.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="reveal alba">
+      <div class="slides">
+        <section class="cover">
+          <img src="../phantom/images/ALBA_negatiu-1.svg" alt="ALBA Synchrotron" class="alba-logo" />
+          <div class="eyebrow">CORUS user meeting · Data</div>
+          <h1>Two formats,<br /><em>one storage system</em></h1>
+          <p class="lead">A quick overview of GPFS, NeXus/HDF5 and OME-Zarr<br />Ideas for discussion</p>
+          <div class="slide-footer"><span>CORUS user meeting</span><span>01 / 07</span></div>
+          <aside class="notes">Introduce this as a quick overview of the storage system and the two formats, with a few ideas for discussion at this meeting about data. Follow the data from acquisition through processing to user access; ptychography provides a concrete example. Explore possible roles for NeXus/HDF5 and OME-Zarr along that workflow. How should files, chunks and shards be organised to make good use of GPFS at each stage? Virtual views offer another discussion point: can storage and access evolve separately without duplicating the bulk data? These are roles and layouts to explore, not a settled format decision. TODO: Add presenter and meeting date when available.</aside>
+        </section>
+
+
+        <section id="gpfs" class="gpfs-slide">
+          <img src="../phantom/images/ALBA_negatiu-1.svg" alt="ALBA Synchrotron" class="alba-logo" />
+          <div class="eyebrow">Storage architecture</div>
+          <h2>How <em>GPFS</em> writes a file</h2>
+          <div class="gpfs-layout">
+            <div id="gpfs-diagram" class="gpfs-diagram" data-step="0"></div>
+            <div class="side-panel">
+              <p class="big-number">8 MB</p>
+              <p class="side-label">our GPFS block size</p>
+              <p class="fragment gpfs-step" data-fragment-index="0"><strong>1.</strong> GPFS stores file data in <span class="nowrap">8 MB</span> blocks.</p>
+              <p class="fragment gpfs-step" data-fragment-index="1"><strong>2.</strong> Servers each take a share and write to their disks in parallel.</p>
+              <p class="fragment gpfs-step" data-fragment-index="2"><strong>3.</strong> Clients still see one complete file.</p>
+              <p class="fragment gpfs-step side-note" data-fragment-index="3">HDF5 writes in chunks; aligning them to <span class="nowrap">8 MB</span> is the usual GPFS tuning, not yet tested here.</p>
+            </div>
+          </div>
+          <div class="slide-footer"><span>Illustration, four servers shown · Sources: IBM <a href="https://www.ibm.com/support/knowledgecenter/STXKQY_5.0.4/com.ibm.spectrum.scale.v5r04.doc/bl1adm_mmcrfs.htm">mmcrfs</a>, <a href="https://www.ibm.com/support/knowledgecenter/STXKQY_5.0.0/com.ibm.spectrum.scale.v5r00.doc/bl1ins_fsblksz.htm">block size</a> · HDF5 <a href="https://support.hdfgroup.org/HDF5/doc/RM/H5P/H5Pset_alignment.htm">alignment</a>, <a href="https://hdfdap.hdfgroup.org/workshops/ws06/presentations/Pourmal/HDF5_IO_Perf.pdf">I/O tuning</a></span><span>02 / 07</span></div>
+          <aside class="notes">Press Right to step through. Start: one 64 MB file written sequentially. Step 1: GPFS (IBM Storage Scale) stores file data in fixed-size blocks; our file system uses 8 MB. Small files and the tail of a file use sub-blocks, the smallest unit GPFS allocates, so a small file does not take a whole 8 MB. Step 2: the client sends blocks over the network to the NSD servers, each of which writes to its own disks. IBM's docs say GPFS uses a round-robin algorithm to spread a file's blocks across all disks (NSDs) in the storage pool, so a large sequential write keeps every server and disk working in parallel; this is why throughput climbs with file size on the next slide. The cluster/scatter setting (mmcrfs -j) only changes where on each disk blocks go: cluster is the default for 8 or fewer nodes or disks, scatter otherwise. A file smaller than one block touches only one server. Step 3: to clients it is still one ordinary file with one path; GPFS keeps the block map in the file's metadata (stored separately, not shown) and reads blocks back from all servers in parallel. Four servers with two disk slots each are illustrative. Step 4: HDF5 writes chunked datasets one chunk at a time. Our benchmark shows chunk 1 was much slower, while chunks 2 to 1024 performed about the same, so we have no evidence yet that an 8 MB chunk is special. By default HDF5 places data at arbitrary file offsets, so an 8 MB chunk usually straddles two GPFS blocks; H5Pset_alignment can align objects to the block size, which the HDF Group recommends for parallel file systems (ignored under the paged file-space strategy; compressed chunks vary in size). TODO: real NSD server and disk count; check our settings with mmlsfs (-B block size, -j allocation type); test chunk size and alignment on our system.<br><br>Sources: <a href="https://www.ibm.com/support/knowledgecenter/STXKQY_5.0.4/com.ibm.spectrum.scale.v5r04.doc/bl1adm_mmcrfs.htm">IBM mmcrfs command (-j cluster/scatter, round-robin)</a> · <a href="https://www.ibm.com/support/knowledgecenter/STXKQY_5.0.0/com.ibm.spectrum.scale.v5r00.doc/bl1ins_fsblksz.htm">IBM block size and sub-blocks</a> · <a href="https://support.hdfgroup.org/HDF5/doc/RM/H5P/H5Pset_alignment.htm">HDF5 H5Pset_alignment</a> · <a href="https://hdfdap.hdfgroup.org/workshops/ws06/presentations/Pourmal/HDF5_IO_Perf.pdf">HDF5 I/O performance tuning (HDF Group)</a></aside>
+        </section>
+
+        <section class="chunk-slide">
+          <img src="../phantom/images/ALBA_negatiu-1.svg" alt="ALBA Synchrotron" class="alba-logo" />
+          <div class="eyebrow">Storage performance</div>
+          <h2>Write more, <em>write faster</em></h2>
+          <div class="chunk-layout">
+            <figure class="benchmark">
+              <img src="images/throughput_write.svg" alt="Write throughput rises from about 1 GB/s for 2 MB of sequential data per file to about 9.5 GB/s for 1 GB." />
+            </figure>
+            <div class="side-panel">
+              <p class="big-number">~10&times;</p>
+              <p>faster writes going from a few MB to <strong class="nowrap">1 GB</strong> of sequential data per file.</p>
+              <p class="chunk-note">Large, contiguous writes keep the storage busy; small writes spend their time on overhead.</p>
+            </div>
+          </div>
+          <div class="slide-footer"><span>Phantom benchmark · values redrawn from the original plot</span><span>03 / 07</span></div>
+          <aside class="notes">Message: the more sequential data we write in one go, the higher the write throughput, from about 1 GB/s for a few MB to about 9.5 GB/s for 1 GB per file. Redrawn from the earlier Phantom benchmark plot (images/throughput_saving.png); values in data/throughput_digitized.csv are read off that image, not raw measurements. The line is the typical value across HDF5 chunk sizes 2 to 1024, which behaved almost the same; chunk size 1 was much slower (about 4 GB/s at 1 GB) and is left out. The small dip at 16 MB is in the original data. Regenerate with plot_throughput.py once the raw data is in data/. TODO: confirm file layout, writer count and test conditions. Do not describe these results as CORUS measurements.</aside>
+        </section>
+
+
+        <section id="virtual-dataset" class="vds-slide">
+          <img src="../phantom/images/ALBA_negatiu-1.svg" alt="ALBA Synchrotron" class="alba-logo" />
+          <div class="eyebrow">CORUS user meeting</div>
+          <h2>HDF5 virtual dataset</h2>
+          <div id="vds-diagram" class="vds-diagram"></div>
+          <div class="vds-controls" role="group" aria-label="Virtual dataset animation">
+            <button type="button" id="vds-play">Play mappings</button>
+            <button type="button" id="vds-next">Map next batch</button>
+            <button type="button" id="vds-reset">Reset</button>
+            <span id="vds-status" role="status" aria-live="polite">0 / 4 angle batches mapped</span>
+          </div>
+          <p class="vds-takeaway">One view. The data stays in the source files.</p>
+          <div class="slide-footer"><span>CORUS user meeting</span><span>04 / 07</span></div>
+          <aside class="notes">The HDF5 trees show each source file containing an entry group and a data dataset. The master file scan.h5 contains its own entry group and a data virtual dataset. The cylinder is the view of that virtual dataset, not another child object. The paths are illustrative, not a complete NeXus class tree. Use the right arrow or Space four times to map projection batches A, B, C and D, or choose Play mappings. Four pie-shaped sectors assemble around the cylinder axis, each extending through its full height. The angle ranges are 0–90°, 90–180°, 180–270° and 270–360° in this illustrative full-turn scan. The sectors show angular coverage as a visual metaphor, not spatial wedges of a reconstructed sample. The actual VDS maps full detector images along the projection axis of [projection, detector_y, detector_x]. Circular geometry does not imply circular detector images or reconstruction by the VDS. Angle metadata must match frame ordering. Creating the VDS records mappings without copying the bulk data. Physical partitioning into separate HDF5 files and a VDS view can be complementary. TODO: Define sharded datasets before comparing with Zarr sharding or another layout. Sources: https://portal.hdfgroup.org/documentation/hdf5/latest/_v_d_s_t_n.html and https://manual.nexusformat.org/classes/applications/NXtomo.html</aside>
+        </section>
+
+        <section id="zarr-shards" class="zarr-slide">
+          <img src="../phantom/images/ALBA_negatiu-1.svg" alt="ALBA Synchrotron" class="alba-logo" />
+          <div class="eyebrow">Data formats · OME-Zarr</div>
+          <h2><em>Chunks</em> and shards</h2>
+          <div class="zarr-layout">
+            <div id="zarr-diagram" class="zarr-diagram" data-step="0"></div>
+            <div class="side-panel">
+              <p class="fragment zarr-step" data-fragment-index="0"><strong>1. Chunk:</strong> a run of consecutive projections, compressed on its own.</p>
+              <p class="fragment zarr-step" data-fragment-index="1"><strong>2. Shard:</strong> consecutive chunks stored together in one file.</p>
+              <p class="fragment zarr-step" data-fragment-index="2"><strong>3. Index:</strong> each chunk&rsquo;s offset and size in its shard.</p>
+              <p class="fragment zarr-step" data-fragment-index="3"><strong>4. Read:</strong> look up the index, then read one byte range.</p>
+              <p class="fragment side-note" data-fragment-index="4">Same quarters as the VDS files, one array. Unlike a VDS, no mapping list: the grid in <span class="nowrap">zarr.json</span> locates every chunk.</p>
+            </div>
+          </div>
+          <div class="slide-footer"><span>Illustration, sizes not to scale · Sources: Zarr v3 <a href="https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html">sharding codec</a>, <a href="https://zarr-specs.readthedocs.io/en/latest/v3/core/index.html">core spec</a> · <a href="https://ngff.openmicroscopy.org/0.5/">OME-Zarr 0.5</a></span><span>05 / 07</span></div>
+          <aside class="notes">Press Right to step through. The cylinder is the one from the VDS slide and is a metaphor, not a sample volume: angle around the axis stands for the projection axis [projection, detector_y, detector_x]; each slice holds complete detector images. Start: one array, as users and analysis code see it. On disk so far: the scan.zarr folder with an OME metadata zarr.json, and folder 0 (full resolution; lower resolutions would be 1, 2, …) with the array's zarr.json. Step 1, chunks: Zarr cuts the array on a regular grid; here each chunk is a run of consecutive projections (22.5° of the scan), numbered 1 to 16 in scan order. Each chunk is compressed on its own and is the smallest piece a reader decodes. Without sharding every chunk would be its own file: 16 here, millions for a large dataset, which is slow on GPFS. Step 2, shards: Zarr v3's sharding_indexed codec stores consecutive chunks together, here four chunks, one 90° quarter, per shard: exactly the quarters A to D that were separate source files on the VDS slide. In zarr.json the array's chunk grid is the shard grid, and the codec's chunk_shape gives the inner chunks, which must divide the shard evenly. Each shard is one file under c/, named by its position in the shard grid: c/1/0/0 is the second quarter (on disk, nested folders c/1/0/ holding a file 0). Step 3: the chunks are written into their shard file back to back, in scan order; they compress to different sizes, so the widths differ. An index, by default at the end of the file, holds an offset and a size (two 64-bit integers) per chunk; missing chunks are marked with all-ones values. So 16 chunks become only 4 files, and each file is one large sequential write, which is what GPFS likes (slides 2 and 3). Step 4, reading chunk 2: a reader fetches the index (and can cache it), then reads only that chunk's byte range, so shards can be large without making small reads expensive. Comparison with HDF5: an HDF5 chunked dataset is close to a single large shard, with chunks in one file located through a B-tree index. An HDF5 virtual dataset joins datasets in several files into one view through an explicit list of mappings, which can be any shape. Zarr also spreads one array over several files, but the layout is a fixed regular grid, so the file and byte range of any chunk are computed from its coordinates. Caveats: a shard is normally written whole, so writers should produce whole shards; updating part of one rewrites it. OME-Zarr 0.5 is based on Zarr v3, which is what makes sharding available. Sizes are illustrative. TODO: choose chunk and shard sizes from our access patterns and test them on our GPFS.<br><br>Sources: <a href="https://zarr-specs.readthedocs.io/en/latest/v3/codecs/sharding-indexed/index.html">Zarr v3 sharding_indexed codec</a> · <a href="https://zarr-specs.readthedocs.io/en/latest/v3/core/index.html">Zarr v3 core specification</a> · <a href="https://ngff.openmicroscopy.org/0.5/">OME-Zarr (NGFF) 0.5</a> · <a href="https://portal.hdfgroup.org/documentation/hdf5/latest/_v_d_s_t_n.html">HDF5 VDS</a></aside>
+        </section>
+        <!-- Petabyte-scale slide: kept but hidden for now. Remove data-visibility="hidden" to show it, and renumber footers to / 08. -->
+        <section id="scale" class="scale-slide" data-visibility="hidden">
+          <img src="../phantom/images/ALBA_negatiu-1.svg" alt="ALBA Synchrotron" class="alba-logo" />
+          <div class="eyebrow">Scale · Climate and synchrotrons</div>
+          <h2>Petabytes a year, <em>on both sides</em></h2>
+          <div class="scale-layout">
+            <div id="scale-chart" class="scale-chart"></div>
+            <div class="side-panel archives">
+              <p class="side-label">Archives today</p>
+              <p class="archive-number">731&nbsp;PB</p>
+              <p>ECMWF weather archive, mostly on tape (Dec&nbsp;2025)</p>
+              <p class="archive-number">120+&nbsp;&rarr;&nbsp;~600&nbsp;PB</p>
+              <p>NASA Earth science archive, now and projected for 2030</p>
+              <p class="archive-number">28&nbsp;PB</p>
+              <p>CMIP6 climate models, served as 236.7&nbsp;million file downloads</p>
+            </div>
+          </div>
+          <p class="scale-takeaway">At this scale, how users find and read the data matters as much as storing it.</p>
+          <div class="slide-footer"><span>Sources: ECMWF <a href="https://www.ecmwf.int/en/about/media-centre/key-facts-and-figures">facts</a> · NASA <a href="https://www.earthdata.nasa.gov/about/open-science">Earthdata</a> · <a href="https://gmd.copernicus.org/articles/19/8977/2026/">CMIP6 usage</a> (GMD 2026) · <a href="https://destine.ecmwf.int/news/bringing-the-users-to-the-data-a-new-climate-and-weather-information-system-2/">DestinE</a> · <a href="https://physicstoday.aip.org/news/synchrotrons-face-a-data-deluge">Physics Today</a> · <a href="https://www.psi.ch/en/news/psi-stories/faster-and-smarter">PSI</a></span><span>– / 07</span></div>
+          <aside class="notes">Message: climate and weather science and synchrotrons both work at petabytes a year, and the next machines push both further. This sets up the final slide: how climate science serves that data to users today. Chart, data produced per year, one axis, daily rates multiplied by 365; hatched bars are projections or expectations, not measurements. Destination Earth (the EU&#x27;s weather and climate digital twins, run with ECMWF): &quot;expected to produce 1 petabyte of data per day&quot;, about 365 PB a year, stated in May 2023; the same news item says DestinE will move from bringing the data to the users to bringing the users to the data, though not in its first phases. APS-U at Argonne: &quot;capable of producing around 200 petabytes per year&quot;, a 2020 projection in Physics Today. ECMWF archive growth: about 400 TB added daily as of December 2025 (ECMWF key facts), about 146 PB a year; a March 2026 ECMWF article gives roughly 480 TB a day, so the rate is still rising. SLS 2.0 at PSI: &quot;could generate up to 30 petabytes per year&quot; (PSI, June 2022); PSI-wide output was 3.6 PB a year at that time. ALBA: TODO, add our current PB per year and the ALBA II projection. Other synchrotron figures from the same 2020 Physics Today article: ESRF has a theoretical capacity of about 1 PB a day if it ran flat out, and a single state-of-the-art beamline can produce up to 12 GB/s. These synchrotron figures are projections from 2020 and 2022; check facility reports for current numbers. Archives today (side panel): ECMWF&#x27;s MARS archive holds around 731 PB of operational and research data (December 2025), more than 670 billion meteorological fields, much of it on tape libraries with more than 20,000 tape mounts on an average day and hundreds of thousands of retrievals a day (ECMWF, March 2026). NASA&#x27;s Earth science archive (EOSDIS) holds more than 120 PB and is projected to reach almost 600 PB by 2030 on current launch schedules (NASA Earthdata open science page, FY24 projection); other sources quote higher current totals, so use 120+ PB as the conservative NASA figure. CMIP6, the climate model intercomparison behind the IPCC reports: almost 28 PB including replicas, about 16 PB of distinct datasets, and 236.7 million logged file downloads moving about 41 PB (GMD, September 2026, statistics to January 2025 and November 2025). Users download whole files to get a slice, which is why CMIP and NASA are moving to analysis-ready, cloud-optimised access, the topic of the final slide. Takeaway: at petabytes a year, the cost is in finding and reading the data, not only in storing it; the same applies to our ptychography scans.<br><br>Sources: <a href="https://www.ecmwf.int/en/about/media-centre/key-facts-and-figures">ECMWF key facts and figures</a> · <a href="https://www.ecmwf.int/en/about/media-centre/focus/2026/mars-exabyte-scale-meteorological-data">ECMWF: the living archive (2026)</a> · <a href="https://www.earthdata.nasa.gov/about/open-science">NASA Earthdata open science</a> · <a href="https://gmd.copernicus.org/articles/19/8977/2026/">CMIP6 data usage, GMD 2026</a> · <a href="https://destine.ecmwf.int/news/bringing-the-users-to-the-data-a-new-climate-and-weather-information-system-2/">DestinE: bringing the users to the data</a> · <a href="https://physicstoday.aip.org/news/synchrotrons-face-a-data-deluge">Physics Today: synchrotrons face a data deluge (2020)</a> · <a href="https://www.psi.ch/en/news/psi-stories/faster-and-smarter">PSI: faster and smarter (2022)</a></aside>
+        </section>
+
+        <section id="hybrid" class="hybrid-slide">
+          <img src="../phantom/images/ALBA_negatiu-1.svg" alt="ALBA Synchrotron" class="alba-logo" />
+          <div class="eyebrow">Open discussion · Our ptychography data</div>
+          <h2>HDF5 <em>and</em> Zarr, one set of bytes</h2>
+          <div class="hybrid-layout">
+            <div id="hybrid-diagram" class="hybrid-diagram" data-step="0"></div>
+            <div class="side-panel">
+              <p class="fragment hybrid-step" data-fragment-index="0"><span class="stage">Available now</span><strong>Virtual Zarr:</strong> a manifest of chunk locations lets Zarr tools read the EIGER&rsquo;s HDF5 files, with no copy.</p>
+              <p class="fragment hybrid-step" data-fragment-index="1"><span class="stage">Proof of concept</span><strong>Hybrid file:</strong> a shard index inside the HDF5 file, so it is also a Zarr v3 shard.</p>
+              <p class="fragment hybrid-step" data-fragment-index="2"><span class="stage">Open proposal</span><strong>NeXus beyond HDF5:</strong> define links by content, so a Zarr store can satisfy a NeXus definition.</p>
+              <p class="fragment side-note" data-fragment-index="3">Not a new format: a second index over the same bytes. Which ones do we want for our EIGER data?</p>
+            </div>
+          </div>
+          <div class="slide-footer"><span>Illustration · Sources: <a href="https://virtualizarr.readthedocs.io/">VirtualiZarr</a> · Kittisopikul, <a href="https://zenodo.org/records/15724114">HDF5 file as Zarr v3 shard</a> (HUG 2025) · NeXus <a href="https://github.com/nexusformat/definitions/issues/1670">#1670</a>, <a href="https://manual.nexusformat.org/classes/contributed_definitions/NXcxi_ptycho.html">NXcxi_ptycho</a></span><span>06 / 07</span></div>
+          <aside class="notes">Press Right to step through. This slide is for open discussion; the final slide shows the climate tools that inspired step 1. Message: our end product is ptychography data, either 2D scans or ptycho-tomography (a ptychographic scan at each angle); the layout question is the same for both. We do not have to pick HDF5 or Zarr for ever; the two are converging. Ptychography data is a stack of diffraction patterns, one per scan position: [position, detector_y, detector_x], or [npts_x, npts_y, detector_y, detector_x] for a raster scan. Start: our detector is an EIGER. Its file writer produces scan_master.h5, with the metadata and one external link per data file (/entry/data/data_000001 and so on), and scan_data_000001.h5, scan_data_000002.h5, …, each holding a batch of frames (nimages_per_file), one image per chunk, compressed with bitshuffle and LZ4. The links do not make one stack: readers either open each data file or we add a virtual dataset, as on slide 4. Alternatively, the EIGER stream interface sends the compressed frames over the network and our own writer chooses the layout, which is where a sharded Zarr or hybrid layout could be written directly. Same colours as the quarter files on slides 4 and 5: physically split files joined into one view. Each file is drawn as its bytes: HDF5 metadata, then the chunks back to back, numbered by scan position. HDF5 tools and reconstruction codes read them through the master file. The Zarr box is still empty. Step 1, virtual Zarr (available now): VirtualiZarr opens HDF5 or netCDF4 files, reads each dataset's chunk index and records a manifest, the file, offset and size of every chunk, usually stored in an Icechunk repository. Zarr readers then fetch byte ranges straight from the original files; nothing is copied. For EIGER files, check that a Zarr codec exists for the bitshuffle/LZ4 HDF5 filter before relying on this; VirtualiZarr reads the files through the master file's external links only with its opt-in link handling (release 2.8), so test that too. Release 2.8 (October 2026) rewrote its HDF5 parser and added opt-in support for HDF5 links and object references. Limits from its own docs: each chunk must be one contiguous byte range; chunk shapes, codecs and dtypes must match across the files being combined; the chunking is whatever the HDF5 writer chose; and the store breaks if the files move or change (Icechunk raises an error on read). The FAQ also says virtual stores should not be a reason to keep writing non-cloud-optimised formats indefinitely. Step 2, hybrid file (proof of concept): Mark Kittisopikul (HHMI Janelia), HDF5 User Group meeting, May 2025. A Zarr v3 shard index (offset and size per chunk plus a checksum) is almost the same structure as HDF5's fixed-array chunk index; they differ by 14 or 18 bytes, and HDF5 checksums with Jenkins lookup3 where Zarr uses CRC32c. So an HDF5 file can carry a Zarr shard index, either in the HDF5 user block at the start or as an extra contiguous dataset at the end (shown here), and the same file is then both an HDF5 data file and a Zarr shard c/0/0/0 to c/3/0/0. One diffraction pattern per chunk, as the EIGER already writes, is a natural Zarr inner chunk, and a data file is a natural shard. The DECTRIS writer does not do this; it would need our own writer on the stream interface or a post-processing step. zarr.json supplies the shard grid; no external manifest is needed. He showed one file read by h5py, libtiff and tensorstore, and edits made through h5py visible to all three. It needs consolidated HDF5 metadata (meta_block_size) and chunk offsets from H5Dchunk_iter, and the HDF5 chunks must match the Zarr inner-chunk grid and codecs. Not a released library feature. Step 3, NeXus (open proposal): NeXus is a metadata standard, not a container, but its links are currently defined as HDF5 hard links with a target attribute. Zarr v3 has no links, so a Zarr store cannot satisfy an application definition that requires one, the issue's example is NXtomo's data link. For ptychography, NeXus has NXcxi_ptycho, a contributed (not yet ratified) application definition compatible with CXI 1.6. It notes that CXI wants frames as [npts_x*npts_y, y, x] while a NeXus raster scan is [npts_x, npts_y, y, x], and suggests an HDF5 virtual dataset to provide both; in Zarr that second view would need a copy or a virtual store. nexusformat/definitions issue 1670 (opened September 2026, with PR 1669) proposes defining links by content; in Zarr a link would be stored as a copy. Both are still open at the time of writing, so no NIAC decision yet. Context: ALBA raised this before. The NeXus telco of 26 April 2022 records that ALBA wanted to write to one file from several writers at once, perhaps with Zarr; the format question was left open. Also: HDF5 2.0.0 (November 2025) made virtual datasets much faster (the HDF Group reports up to 2500%) and improved reading from S3, so the VDS route keeps improving too. Close: write in large sequential pieces (slides 2 and 3), keep the NeXus metadata, and treat HDF5 and Zarr as two indexes we can provide over the same data. TODO: run VirtualiZarr on one of our EIGER scans (bitshuffle/LZ4 codec, external links); decide file writer vs stream interface; follow issue 1670.<br><br>Sources: <a href="https://virtualizarr.readthedocs.io/en/stable/explanation/faq.html">VirtualiZarr FAQ</a> · <a href="https://virtualizarr.readthedocs.io/en/stable/about/releases.html">VirtualiZarr release notes</a> · <a href="https://zenodo.org/records/15724114">Kittisopikul, Using a HDF5 file as a Zarr v3 shard (HUG25)</a> · <a href="https://github.com/mkitti/simple_image_formats">simple_image_formats demo</a> · <a href="https://github.com/nexusformat/definitions/issues/1670">NeXus definitions #1670</a> · <a href="https://manual.nexusformat.org/classes/contributed_definitions/NXcxi_ptycho.html">NeXus NXcxi_ptycho</a> · <a href="https://dectris.com/support/downloads/header-docs/hdf5">DECTRIS EIGER HDF5 layout</a> · <a href="https://www.nexusformat.org/Telco_20220426.html">NeXus telco 2022-04-26</a> · <a href="https://forum.hdfgroup.org/t/virtual-datasets-get-a-boost-in-hdf5-2-0-0/13522">HDF5 2.0.0 VDS performance</a></aside>
+        </section>
+
+        <section id="inspiration" class="inspiration-slide">
+          <img src="../phantom/images/ALBA_negatiu-1.svg" alt="ALBA Synchrotron" class="alba-logo" />
+          <div class="eyebrow">Inspiration · Climate &amp; Earth observation</div>
+          <h2><em>VirtualiZarr</em> and <em>Icechunk</em></h2>
+          <div class="flow">
+            <div class="flow-step">
+              <div class="flow-icon files" aria-hidden="true"><span></span><span></span><span></span></div>
+              <p class="flow-title">Archive files</p>
+              <p>NetCDF4 / HDF5, left untouched</p>
+            </div>
+            <div class="flow-arrow" aria-hidden="true">&rarr;</div>
+            <div class="flow-step fragment" data-fragment-index="0">
+              <p class="flow-tag">VirtualiZarr</p>
+              <p class="flow-title">Finds every chunk</p>
+              <p>file, offset and size, read from each file&rsquo;s own index</p>
+            </div>
+            <div class="flow-arrow fragment" data-fragment-index="0" aria-hidden="true">&rarr;</div>
+            <div class="flow-step fragment" data-fragment-index="1">
+              <p class="flow-tag">Icechunk</p>
+              <p class="flow-title">Stores the index</p>
+              <p>as a Zarr store, with commits, branches and tags</p>
+            </div>
+            <div class="flow-arrow fragment" data-fragment-index="1" aria-hidden="true">&rarr;</div>
+            <div class="flow-step flow-result fragment" data-fragment-index="2">
+              <p class="flow-title">One dataset</p>
+              <p>Zarr readers fetch byte ranges from the original files</p>
+            </div>
+          </div>
+          <div class="examples fragment" data-fragment-index="3">
+            <div class="example">
+              <p class="example-number">5 min &rarr; 3 s</p>
+              <p><strong>NASA GPM IMERG:</strong> a month of rain at one point, over 1 million files</p>
+            </div>
+            <div class="example">
+              <p class="example-number">380,000 files</p>
+              <p><strong>GOES-16:</strong> ~115&nbsp;TB, 7.1 billion chunks as one store, no copy</p>
+            </div>
+            <div class="example">
+              <p class="example-number">57 s &rarr; 0.4 s</p>
+              <p><strong>CMIP6:</strong> time to open 130 climate model files as one dataset</p>
+            </div>
+          </div>
+          <p class="inspiration-takeaway fragment" data-fragment-index="4">Ideas to borrow: keep the files, add an index, version it.</p>
+          <div class="slide-footer"><span>Sources: <a href="https://virtualizarr.readthedocs.io/">VirtualiZarr</a> · <a href="https://icechunk.io/">Icechunk</a> · Earthmover <a href="https://www.earthmover.io/blog/nasa-icechunk">NASA IMERG</a> (2025), <a href="https://www.earthmover.io/blog/virtual-zarr/">GOES-16</a> (2026) · VEDA <a href="https://docs.openveda.cloud/user-guide/notebooks/veda-operations/generate-cmip6-virtual-zarr-historical.html">CMIP6</a> (2025)</span><span>07 / 07</span></div>
+          <aside class="notes">Press Right to step through. Closing slide: two open-source tools from climate and Earth-observation science, shown as inspiration, not as a decision. Their situation is close to ours: their metadata standard is the CF conventions (ours is NeXus), their container is NetCDF4, which is an HDF5 file underneath (ours is HDF5 from the EIGER), and their archives are one file per time step, often millions of files (ours are one data file per batch of frames). Their users ask for cuts across many files, such as a time series at one point. Rewriting petabyte archives into a new format is not an option for them either. Step 1, VirtualiZarr: a Python library that opens HDF5 or NetCDF4 files, reads each dataset&#x27;s chunk index and records where every chunk sits: file, byte offset and size. That list is a chunk manifest; no data is copied. Step 2, Icechunk: an open-source storage engine for Zarr (Apache 2.0, from Earthmover) that stores those manifests as a Zarr store. Every write is a commit, all or nothing; readers always see a committed snapshot; snapshots can be tagged and branched, so a dataset version can be cited; when two writers commit at once, the second is rejected or rebased, never silently overwritten. No server to run: a client library and an on-disk format. One store can mix virtual chunks (pointing into the old files) and native Zarr chunks. Virtual references need a declared source location and explicit read authorisation, and Icechunk warns if a source file has changed since the reference was written. Step 3: users open one Zarr dataset with xarray or any Zarr reader and fetch only the byte ranges they need from the original files. Examples: NASA GPM IMERG precipitation (Earthmover, NASA and Development Seed pilot, March 2025): over a million half-hourly NetCDF files as one Zarr cube, left in place; a one-month time series at a point took 3 s, against 5 min with NASA&#x27;s previous cloud approach; access only from inside NASA&#x27;s cloud. GOES-16 satellite imagery (Earthmover, June 2026): about 380,000 NetCDF4 files over 7 years, about 115 TB for one product, over 7.1 billion chunks referenced as one store; the index is about 80 GB, costing about 1.84 dollars a month against about 2,600 dollars a month for a duplicate copy; ingestion about 100 dollars. Their lessons: the original chunks were too small for fast reads, the encoding changed twice so the archive became several groups, and they needed batching and checks. NEX-GDDP-CMIP6 climate projections (NASA VEDA notebook, September 2025): 130 NetCDF files, about 82 GB for one model run and variable, an index under 1 MB; opening took 0.4 s as a virtual store against 57 s for the files. Reading a slice took about the same either way (7 s against 9 s): the gain is in finding and combining, not in reading the bytes. NASA&#x27;s earthaccess library now wraps the same workflow for Earthdata users (NASA Earthdata, January 2026). Ideas to borrow for our ptychography data: keep the EIGER files as written; add an index that presents a scan, or a set of scans, as one dataset; version it, so reprocessing does not overwrite what a paper used; and safe concurrent commits, which ALBA asked NeXus for in 2022. Caveats: the figures are from vendor blog posts and notebooks, single runs on cloud object storage, not GPFS; virtual stores save no disk space, since the source files stay; the EIGER&#x27;s bitshuffle/LZ4 compression needs a matching Zarr codec, and the master file&#x27;s external links need VirtualiZarr&#x27;s opt-in link handling; Icechunk on a parallel file system is untested here. TODO: try VirtualiZarr and Icechunk on one ptychography scan on our GPFS.<br><br>Sources: <a href="https://virtualizarr.readthedocs.io/en/stable/explanation/faq.html">VirtualiZarr FAQ</a> · <a href="https://icechunk.io/en/stable/overview/">Icechunk overview</a> · <a href="https://icechunk.io/en/stable/guides/virtual/">Icechunk virtual datasets</a> · <a href="https://www.earthmover.io/blog/nasa-icechunk">Earthmover: NASA GPM IMERG with Icechunk</a> · <a href="https://www.earthmover.io/blog/virtual-zarr/">Earthmover: GOES-16 as virtual Zarr</a> · <a href="https://docs.openveda.cloud/user-guide/notebooks/veda-operations/generate-cmip6-virtual-zarr-historical.html">VEDA: CMIP6 virtual Zarr notebook</a> · <a href="https://earthdata.nasa.gov/news/feature-articles/working-non-cloud-optimized-data-just-got-easier">NASA Earthdata: working with non-cloud-optimised data</a> · <a href="https://www.nexusformat.org/Telco_20220426.html">NeXus telco 2022-04-26</a></aside>
+        </section>
+
+      </div>
+    </div>
+    <script src="../dist/reveal.js"></script>
+    <script src="../plugin/notes/notes.js"></script>
+    <script src="vds.js"></script>
+    <script src="gpfs.js"></script>
+    <script src="zarr.js"></script>
+    <script src="scale.js"></script>
+    <script src="hybrid.js"></script>
+    <script>
+      Reveal.initialize({
+        width: 1280,
+        height: 720,
+        margin: 0.04,
+        hash: true,
+        center: false,
+        transition: 'fade',
+        pdfSeparateFragments: false,
+        plugins: [RevealNotes]
+      });
+    </script>
+  </body>
+</html>

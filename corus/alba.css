@@ -1,0 +1,37 @@
+/* ALBA presentation treatment adapted from the existing Phantom/Sardana decks. */
+:root {
+  --ink: #1c2a45;
+  --muted: #526070;
+  --accent: #1c5fa8;
+  --line: #d9dfe5;
+  --r-background-color: #ffffff;
+}
+.reveal.alba {
+  background: linear-gradient(to bottom, #ffffff, #f2f2f2);
+}
+.reveal.alba .slides section {
+  isolation: isolate;
+  background: linear-gradient(to bottom, #ffffff, #f2f2f2);
+}
+.reveal.alba .slides section::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 150px;
+  background: #1c2a45;
+  clip-path: ellipse(80% 20% at 100% 100%);
+  z-index: -1;
+}
+.reveal.alba .alba-logo {
+  position: absolute;
+  top: 18px;
+  left: 26px;
+  width: 110px;
+  height: auto;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+}
+.reveal.alba .eyebrow { margin-left: 150px; }
