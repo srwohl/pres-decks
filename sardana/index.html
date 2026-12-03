@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+
+        <title>Sardana Presentation</title>
+
+        <link rel="stylesheet" href="../dist/reveal.css" />
+        <link rel="stylesheet" href="../dist/theme/white.css" id="theme" />
+        <link rel="stylesheet" href="../plugin/highlight/monokai.css" />
+    </head>
+    <style>
+        .logo {
+            position: absolute;
+            top: 22px;
+            left: 26px;
+            width: 150px;
+            height: auto;
+            z-index: 1000;
+            margin: 0;
+            border: 0;
+            box-shadow: none;
+        }
+
+        .container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            background: linear-gradient(to bottom, #ffffff, #f2f2f2);
+            overflow: hidden;
+            z-index: 0;
+        }
+
+        .container::before {
+            content: "";
+            position: absolute;
+            top: -600px;
+            right: -200px;
+            width: 2600px;
+            height: 2600px;
+            background: radial-gradient(
+                circle at center,
+                transparent 50%,
+                #f2f2f2 51%
+            );
+            transform: rotate(45deg);
+            z-index: -1;
+        }
+
+        .container::after {
+            content: "";
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            width: 100%;
+            height: 200px;
+            background: #1c2a45;
+            clip-path: ellipse(80% 30% at 100% 100%);
+        }
+
+        .title-slide {
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+            height: 620px;
+            padding-top: 30px;
+            box-sizing: border-box;
+            gap: 34px;
+        }
+
+        .title-copy {
+            width: 100%;
+            max-width: 780px;
+            text-align: center;
+        }
+
+        .title-copy h2 {
+            margin: 0;
+            font-size: 34px;
+            font-weight: 700;
+            line-height: 1.18;
+            color: #18243a;
+            text-transform: uppercase;
+            letter-spacing: 0;
+        }
+
+        .image-row {
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 64px;
+        }
+
+        .sardana-brand {
+            width: 400px;
+            height: 200px;
+            background: none;
+            border: 0;
+            box-shadow: none;
+            margin: 0;
+        }
+
+        .sardana-photo {
+            width: auto;
+            height: 315px;
+            background: transparent;
+            border: 0;
+            box-shadow: none;
+            margin: 0;
+        }
+
+        .title-slide img {
+            object-fit: contain;
+        }
+
+        .placeholder {
+            text-align: left;
+        }
+
+        .image-slide {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 18px;
+            text-align: center;
+        }
+
+        .image-slide h3 {
+            color: #18243a;
+            margin: 0;
+        }
+
+        .image-slide img {
+            max-width: 100%;
+            max-height: 560px;
+            object-fit: contain;
+            border: 0;
+            box-shadow: none;
+            background: transparent;
+        }
+
+        .bullet-slide {
+            text-align: left;
+        }
+
+        .bullet-slide h3 {
+            color: #18243a;
+            margin-bottom: 0.7em;
+            margin-left: 150px;
+        }
+
+        .bullet-slide ul {
+            font-size: 0.95em;
+            line-height: 1.45;
+        }
+
+        .bullet-slide li {
+            margin: 0.45em 0;
+        }
+
+        .bullet-slide.compact ul {
+            font-size: 0.66em;
+            line-height: 1.28;
+        }
+
+        .bullet-slide.compact li {
+            margin: 0.24em 0;
+        }
+
+        .bullet-slide.compact li ul {
+            margin-top: 0.18em;
+            font-size: 0.9em;
+            line-height: 1.2;
+        }
+
+        .bullet-slide.compact li li {
+            margin: 0.1em 0;
+        }
+
+        .bullet-slide.compact h3 {
+            font-size: 1.25em;
+            line-height: 1.1;
+            margin-bottom: 0.55em;
+        }
+
+        .source-note {
+            margin-top: 2.2em;
+            font-size: 0.38em;
+            color: #526070;
+        }
+
+        .source-note a {
+            color: #1c5fa8;
+        }
+
+        .flow-slide {
+            text-align: left;
+        }
+
+        .flow-slide h3 {
+            color: #18243a;
+            margin-bottom: 0.65em;
+            margin-left: 150px;
+        }
+
+        .flow-list {
+            display: grid;
+            gap: 0.25em;
+            margin: 0 auto;
+            max-width: 820px;
+            font-size: 0.7em;
+            line-height: 1.25;
+        }
+
+        .flow-item {
+            display: grid;
+            grid-template-columns: 2.2em 1fr;
+            align-items: center;
+        }
+
+        .flow-arrow {
+            color: #1c5fa8;
+            font-weight: 700;
+            text-align: center;
+        }
+
+        .flow-arrow::before {
+            content: ">";
+        }
+
+        .flow-box {
+            background: rgba(255, 255, 255, 0.84);
+            border: 1px solid rgba(28, 42, 69, 0.12);
+            border-radius: 6px;
+            padding: 0.42em 0.65em;
+            box-shadow: 0 10px 24px rgba(28, 42, 69, 0.08);
+        }
+
+        .code-slide {
+            text-align: left;
+        }
+
+        .code-slide h3 {
+            margin-bottom: 0.6em;
+            color: #18243a;
+            margin-left: 150px;
+        }
+
+        .reveal .code-slide pre {
+            width: 100%;
+            margin: 0;
+            box-shadow: 0 18px 38px rgba(28, 42, 69, 0.18);
+        }
+
+        .reveal .code-slide code {
+            max-height: 520px;
+            font-size: 0.68em;
+            line-height: 1.35;
+            border-radius: 6px;
+        }
+
+        .reveal .code-slide code.long-code {
+            font-size: 0.52em;
+            line-height: 1.25;
+        }
+
+        .reveal .code-slide .highlight-line {
+            background: rgba(255, 218, 90, 0.22);
+        }
+
+        .reveal .code-slide .highlight-line .hljs-ln-code {
+            border-left: 4px solid #ffda5a;
+            padding-left: 0.55em;
+        }
+    </style>
+    <body>
+        <div class="reveal container">
+            <img
+                src="../phantom/images/ALBA_negatiu-1.svg"
+                alt="ALBA"
+                class="logo"
+            />
+            <div class="slides">
+                <section>
+                    <div class="title-slide">
+                        <div class="title-copy">
+                            <h2>
+                                Configurable Scan Metadata and Channel-Based
+                                Data Recording
+                            </h2>
+                        </div>
+                        <div class="image-row">
+                            <img
+                                src="images/sardana-logo.png"
+                                alt="Sardana"
+                                class="sardana-brand"
+                            />
+                            <img
+                                src="images/sardana-server.png"
+                                alt="Sardana architecture view"
+                                class="sardana-photo"
+                            />
+                        </div>
+                    </div>
+                </section>
+                <section class="placeholder">
+                    <h3>Configurable Scan Metadata</h3>
+                    <ul style="white-space: nowrap; text-align: left">
+                        <li>
+                            ScanDir
+                        </li>
+                        <li>
+                            ScanFile
+                        </li>
+                        <li>
+                            Vref_Pattern
+                        </li>
+                    </ul>
+                    <p class="source-note">
+                        Problem:
+                        <a
+                            href="https://gitlab.com/sardana-org/sardana/-/work_items/1500"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-preview-link="false"
+                        >
+                            Sardana work item #1500, value_ref_pattern
+                        </a>
+                    </p>
+                </section>
+                <section class="placeholder">
+                    <h3>Why do it?</h3>
+                    <p>
+                        Scan configuration values such as ScanDir, ScanFile, and value-ref  patterns were becoming dynamic
+                    </p>
+                    <p>
+                        Ad hoc string formatting scattered throughout macros and hooks
+                    </p>
+                </section>
+                <section class="bullet-slide">
+                    <h3>envresolver</h3>
+                    <ul>
+                        <li>Centralize template expansion</li>
+                        <li>Systematize recursive env references</li>
+                        <li>
+                            Validate missing placeholders and cyclic references
+                        </li>
+                    </ul>
+                </section>
+                <section>
+                    <section class="placeholder">
+                        <h3>How it is used</h3>
+                    </section>
+                    <section class="code-slide">
+                        <h3>Gscan: resolve ScanDir once</h3>
+                        <pre><code class="language-python" data-trim data-line-numbers="6-8">@property
+def scan_dir(self):
+    if hasattr(self, "_scan_dir"):
+        return self._scan_dir
+    try:
+        self._scan_dir = self.macro.getResolvedEnv(
+            "ScanDir", scan_id=self.scan_id, strict=True
+        )
+    except InterruptException:
+        raise
+    except EnvTemplateError as exc:
+        raise ScanSetupError(str(exc)) from exc
+    except UnknownEnv:
+        self._scan_dir = None
+        return
+    return self._scan_dir</code></pre>
+                    </section>
+                    <section class="code-slide">
+                        <h3>Gscan: resolve ScanFile once</h3>
+                        <pre><code class="language-python long-code" data-trim data-line-numbers="6-8">@property
+def scan_file(self):
+    if hasattr(self, "_scan_file"):
+        return self._scan_file
+    try:
+        scan_file = self.macro.getResolvedEnv(
+            "ScanFile", scan_id=self.scan_id, strict=True
+        )
+    except InterruptException:
+        raise
+    except EnvTemplateError as exc:
+        raise ScanSetupError(str(exc)) from exc
+    except UnknownEnv:
+        self._scan_file = None
+        return
+    if isinstance(scan_file, str):
+        scan_file = [scan_file]
+    self._scan_file = []
+    for file_ in scan_file:
+        self._scan_file.append(file_)
+    return self._scan_file</code></pre>
+                    </section>
+                    <section class="code-slide">
+                        <h3>Gscan: Value-ref patterns</h3>
+                        <pre><code class="language-python" data-trim data-line-numbers="1-5,13-14">def _get_value_ref_format_values(self):
+    values = self.macro.getAllEnv()
+    values = dict(values)
+    values["ScanID"] = self.scan_id
+    return values
+
+def _prepare_value_ref_patterns(self):
+    mg = self.measurement_group
+    enabled = mg.getValueRefEnabled(ret_full_name=True)
+    patterns = mg.getValueRefPattern(ret_full_name=True)
+
+    try:
+        values = self._get_value_ref_format_values()
+        resolved = resolve_value_ref_patterns(patterns, enabled, values)
+    except EnvTemplateError as exc:
+        raise ScanSetupError(str(exc)) from exc</code></pre>
+                    </section>
+                </section>
+                <section class="bullet-slide">
+                    <h3>Constraints</h3>
+                    <ul>
+                        <li>
+                            Do not modify measurement-group
+                        </li>
+                        <li>
+                            Work for <em>prepare()</em> flows
+                        </li>
+                        <li>
+                            Works for <em>count()</em> flows
+                        </li>
+                        <li>
+                            Transient and cleared after
+                            use
+                        </li>
+                    </ul>
+                </section>
+                <section class="bullet-slide compact">
+                    <h3>PrepareOverrides</h3>
+                    <ul>
+                        <li>
+                            <code>value_ref_pattern</code> needs runtime
+                            context
+                        </li>
+                        <li>
+                            Resolved patterns are acquisition-specific
+                        </li>
+                        <li>
+                            Not just <code>gscan</code>:
+                            <ul>
+                                <li><code>ct</code></li>
+                                <li><code>uct</code></li>
+                                <li>
+                                    direct <code>MeasurementGroup</code> calls
+                                </li>
+                            </ul>
+                        </li>
+                        <li>
+                            Put it at the acquisition boundary:
+                            <em>prepare()</em> and <em>count()</em>
+                        </li>
+                    </ul>
+                </section>
+                <section class="bullet-slide compact">
+                    <h3>Design Choice: Transient</h3>
+                    <ul>
+                        <li>
+                            Persisting them blurs config and runtime state
+                        </li>
+                        <li>
+                            Transient overrides reduce stale-state between runs
+                        </li>
+                        <li>
+                            Reduces recovery complexity after errors
+                            or interruptions
+                        </li>
+                    </ul>
+                </section>
+                <section class="code-slide" data-markdown>
+                    <script type="text/template">
+                        ### Implementation Overview
+                        ```python [1|3-7|9|12|14|16-18|20-24]
+                        values = dict(macro.getAllEnv())
+
+                        resolved = resolve_value_ref_patterns(
+                            patterns,
+                            enabled_channels,
+                            values,
+                        )
+
+                        overrides = {"value_ref_pattern": resolved}
+
+                        if explicit_prepare:
+                            measurement_group.prepare(prepare_overrides=overrides)
+                        else:
+                            measurement_group.count(integ_time,prepare_overrides=overrides)
+
+                        acquisition.prepare(...,
+                            value_ref_pattern_overrides=resolved,
+                        )
+
+                        controller.set_axis_par(
+                            channel.axis,
+                            "value_ref_pattern",
+                            resolved,
+                        )
+                        ```
+                    </script>
+                </section>
+                <section class="image-slide">
+                    <h3>Experiment Configuration</h3>
+                    <img
+                        src="images/exp_conf_01.png"
+                        alt="Experiment configuration overview"
+                    />
+                </section>
+                <section class="image-slide">
+                    <h3>Experiment Configuration Details</h3>
+                    <img
+                        src="images/exp_conf_02.png"
+                        alt="Experiment configuration details"
+                    />
+                </section>
+            </div>
+        </div>
+
+        <script src="../dist/reveal.js"></script>
+        <script src="../plugin/notes/notes.js"></script>
+        <script src="../plugin/markdown/markdown.js"></script>
+        <script src="../plugin/highlight/highlight.js"></script>
+        <script>
+            Reveal.initialize({
+                hash: true,
+                plugins: [RevealMarkdown, RevealHighlight, RevealNotes],
+            });
+        </script>
+    </body>
+</html>
